@@ -54,30 +54,11 @@ enum Paths {
         return support.appendingPathComponent("Hearsay/Models", isDirectory: true)
     }()
 
-    /// Where models lived before Hearsay kept its own (pre-release builds).
-    private static let legacyModelsDir = home.appendingPathComponent("whisper-models", isDirectory: true)
-
     static func models() -> [URL] {
         let files = (try? FileManager.default.contentsOfDirectory(at: modelsDir, includingPropertiesForKeys: nil)) ?? []
         return files
             .filter { $0.pathExtension.lowercased() == "bin" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-    }
-
-    /// One-time move from ~/whisper-models into the app's storage. Same disk, so it's a rename,
-    /// not a copy. The old folder is removed only if nothing else is left in it.
-    static func migrateLegacyModels() {
-        let fm = FileManager.default
-        guard let old = try? fm.contentsOfDirectory(at: legacyModelsDir, includingPropertiesForKeys: nil,
-                                                     options: [.skipsHiddenFiles]) else { return }
-        try? fm.createDirectory(at: modelsDir, withIntermediateDirectories: true)
-        for file in old where file.pathExtension.lowercased() == "bin" {
-            let target = modelsDir.appendingPathComponent(file.lastPathComponent)
-            if !fm.fileExists(atPath: target.path) { try? fm.moveItem(at: file, to: target) }
-        }
-        let left = (try? fm.contentsOfDirectory(at: legacyModelsDir, includingPropertiesForKeys: nil,
-                                                options: [.skipsHiddenFiles])) ?? []
-        if left.isEmpty { try? fm.removeItem(at: legacyModelsDir) }
     }
 
     static func modelName(_ url: URL) -> String {
@@ -764,7 +745,6 @@ struct ContentView: View {
     // MARK: Actions
 
     private func loadModels() {
-        Paths.migrateLegacyModels()
         models = Paths.models()
         if !modelExists {
             let preferred = models.first { $0.lastPathComponent.contains("large-v3-turbo") } ?? models.first
@@ -1513,7 +1493,8 @@ struct AboutView: View {
                     .font(.system(size: 14, design: .serif))
                     .foregroundColor(GrimmColor.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("BY GRIMM  ·  V\(version)  ·  WHISPER.CPP")
+                // Numbered like the house numbers things: Hearsay is Grimm's first tool.
+                Text("TOOL 01  ·  V\(version)\nBY GRIMM  ·  WHISPER.CPP")
                     .font(.system(size: 11, design: .monospaced))
                     .tracking(1.2)
                     .foregroundColor(GrimmColor.red)

@@ -21,6 +21,18 @@ By Grimm.
 - Optional, for formats macOS can't open itself (WebM, AMR and the like): `brew install ffmpeg`
 - To build: Apple's command line tools (`xcode-select --install`) and CMake (`brew install cmake`).
 
+## Install
+
+Download Hearsay from [Releases](../../releases), unzip it and move it to Applications.
+
+Hearsay isn't notarized by Apple. It was made for personal use first, and may be notarized later if there's a need for it. Until then, macOS won't open it the first time:
+
+1. Open Hearsay. macOS says it can't check it for malicious software. Click Done.
+2. Open System Settings > Privacy & Security, scroll down and click Open Anyway next to Hearsay.
+3. Enter your password. From then on it opens like any other app.
+
+Or build it yourself (see below): a copy you build opens without any of this.
+
 ## Build
 
 ```bash
