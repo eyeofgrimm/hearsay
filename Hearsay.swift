@@ -92,9 +92,14 @@ enum Paths {
 }
 
 enum Tools {
-    /// Finds a command-line tool. Apps opened from Finder don't get your shell's PATH,
-    /// so check the usual Homebrew spots first, then ask a login shell.
+    /// Finds a command-line tool: the copy inside the app first (whisper-cli ships in
+    /// Contents/MacOS), then Homebrew's. Apps opened from Finder don't get your shell's PATH,
+    /// so check the usual Homebrew spots, then ask a login shell.
     static func find(_ name: String) -> URL? {
+        if let bundled = Bundle.main.url(forAuxiliaryExecutable: name),
+           FileManager.default.isExecutableFile(atPath: bundled.path) {
+            return bundled
+        }
         let candidates = [
             Paths.home.appendingPathComponent(".homebrew/bin/\(name)").path,
             "/opt/homebrew/bin/\(name)",

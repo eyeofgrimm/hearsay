@@ -18,9 +18,8 @@ By Grimm.
 ## Requirements
 
 - A Mac with Apple silicon, macOS 14 or later.
-- whisper.cpp's command-line tool: `brew install whisper-cpp`
 - Optional, for formats macOS can't open itself (WebM, AMR and the like): `brew install ffmpeg`
-- To build: Apple's command line tools (`xcode-select --install`).
+- To build: Apple's command line tools (`xcode-select --install`) and CMake (`brew install cmake`).
 
 ## Build
 
@@ -28,7 +27,7 @@ By Grimm.
 bash build.sh
 ```
 
-This compiles `Hearsay.swift`, assembles `Hearsay.app`, installs it in `~/Applications` and opens it.
+The first time, this builds whisper.cpp's command-line tool from a pinned release, which takes a minute or so; it goes inside the app, so nothing else needs installing. Then it compiles `Hearsay.swift`, assembles `Hearsay.app`, installs it in `~/Applications` and opens it.
 
 ## Where things go
 

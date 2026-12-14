@@ -9,9 +9,8 @@ if ! command -v swiftc >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! command -v whisper-cli >/dev/null 2>&1; then
-  echo "Note: whisper-cli isn't on your PATH. Install it with: brew install whisper-cpp"
-fi
+# The whisper-cli that ships inside the app (pinned whisper.cpp; only builds the first time).
+bash tools/build_whisper.sh
 
 BUILD="build/Hearsay.app"
 DEST="$HOME/Applications/Hearsay.app"
@@ -26,6 +25,11 @@ swiftc -O -swift-version 5 -parse-as-library \
 cp Info.plist "$BUILD/Contents/Info.plist"
 [ -f AppIcon.icns ] && cp AppIcon.icns "$BUILD/Contents/Resources/AppIcon.icns"
 cp GrimmEye.pdf "$BUILD/Contents/Resources/GrimmEye.pdf"
+cp deps/whisper/whisper-cli "$BUILD/Contents/MacOS/whisper-cli"
+cp deps/whisper/LICENSE "$BUILD/Contents/Resources/whisper.cpp-LICENSE.txt"
+# Nested code is signed first; the app's signature then covers it.
+codesign --force --sign - --identifier com.eyeofgrimm.hearsay.whisper-cli \
+  "$BUILD/Contents/MacOS/whisper-cli" >/dev/null
 codesign --force --sign - "$BUILD" >/dev/null
 
 # If the installed copy is running, `open` would just bring the old build to the front.
