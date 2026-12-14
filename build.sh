@@ -28,6 +28,18 @@ cp Info.plist "$BUILD/Contents/Info.plist"
 cp GrimmEye.pdf "$BUILD/Contents/Resources/GrimmEye.pdf"
 codesign --force --sign - "$BUILD" >/dev/null
 
+# If the installed copy is running, `open` would just bring the old build to the front.
+# Quit it first so the new build is the one that starts.
+APP_BIN="$DEST/Contents/MacOS/Hearsay"
+if pgrep -f "$APP_BIN" >/dev/null; then
+  echo "Quitting the running Hearsay…"
+  pkill -f "$APP_BIN" || true
+  for _ in $(seq 20); do
+    pgrep -f "$APP_BIN" >/dev/null || break
+    sleep 0.25
+  done
+fi
+
 echo "Installing to $DEST"
 mkdir -p "$HOME/Applications"
 rm -rf "$DEST"

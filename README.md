@@ -19,7 +19,7 @@ By Grimm.
 
 - A Mac with Apple silicon, macOS 14 or later.
 - whisper.cpp's command-line tool: `brew install whisper-cpp`
-- For formats other than MP3, WAV and FLAC: `brew install ffmpeg`
+- Optional, for formats macOS can't open itself (WebM, AMR and the like): `brew install ffmpeg`
 - To build: Apple's command line tools (`xcode-select --install`).
 
 ## Build

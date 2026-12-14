@@ -177,9 +177,12 @@ final class Transcriber: ObservableObject {
     @Published var live = LiveState()
 
     private var current: Process?
+    /// The in-app conversion to WAV, so Stop can cancel it.
+    private var converting: Task<Void, Error>?
     private var cancelled = false
 
-    /// whisper-cli reads these directly; anything else goes through ffmpeg first.
+    /// whisper-cli reads these directly; anything else is converted to WAV first
+    /// (AVFoundation, or ffmpeg for what AVFoundation can't read).
     private static let nativeFormats: Set<String> = ["wav", "mp3", "flac"]
     private static let extraExtensions: Set<String> = ["opus", "ogg", "oga", "amr", "3gp", "webm"]
 
@@ -295,6 +298,7 @@ final class Transcriber: ObservableObject {
 
     func cancel() {
         cancelled = true
+        converting?.cancel()
         current?.terminate()
     }
 
@@ -332,14 +336,28 @@ final class Transcriber: ObservableObject {
 
         let ext = source.pathExtension.lowercased()
         if !Self.nativeFormats.contains(ext) {
-            guard let ffmpeg else {
-                throw TxError(".\(ext) files need ffmpeg. Install it with: brew install ffmpeg")
-            }
             let tmp = FileManager.default.temporaryDirectory
                 .appendingPathComponent(UUID().uuidString + ".wav")
             tempWav = tmp
-            try await runProcess(ffmpeg, ["-y", "-loglevel", "error", "-i", source.path,
-                                          "-ar", "16000", "-ac", "1", tmp.path]) { _ in }
+            // AVFoundation first (no extra install); ffmpeg only for what it can't read (OGG, Opus, WebM…).
+            let job = Task.detached(priority: .userInitiated) {
+                try await AudioConverter.toWav(source, tmp)
+            }
+            converting = job
+            do {
+                try await job.value
+                converting = nil
+            } catch {
+                converting = nil
+                if cancelled { throw TxError("Stopped") }
+                if error is AudioConverter.NoAudioTrack { throw error }
+                guard let ffmpeg else {
+                    throw TxError(".\(ext) files need ffmpeg. Install it with: brew install ffmpeg")
+                }
+                try await runProcess(ffmpeg, ["-y", "-loglevel", "error", "-i", source.path,
+                                              "-ar", "16000", "-ac", "1", tmp.path]) { _ in }
+            }
+            if cancelled { throw TxError("Stopped") }
             input = tmp
         }
 
@@ -1057,6 +1075,88 @@ enum AudioEnvelope {
         let reference = max(sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.97))], 1e-4)
         let normalised = levels.map { min(1, pow($0 / reference, 0.75)) }
         return (Double(total) / sampleRate, normalised)
+    }
+}
+
+/// Turns anything AVFoundation can open (M4A, AAC, AIFF, CAF, the sound of MP4/MOV video…)
+/// into the 16 kHz mono 16-bit WAV that whisper-cli wants, without ffmpeg.
+/// Throws if AVFoundation can't read the file; the caller then tries ffmpeg.
+enum AudioConverter {
+    static let sampleRate = 16_000
+
+    /// The file opened fine but carries no sound (e.g. a silent screen recording).
+    /// Its own type so the caller knows ffmpeg won't do better and doesn't try.
+    struct NoAudioTrack: LocalizedError {
+        var errorDescription: String? { "No audio in this file" }
+    }
+
+    static func toWav(_ source: URL, _ dest: URL) async throws {
+        let asset = AVURLAsset(url: source)
+        // A file can carry several audio tracks (e.g. dubbed languages); take the first, like ffmpeg does.
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+            throw NoAudioTrack()
+        }
+        let reader = try AVAssetReader(asset: asset)
+        // The reader does the resampling and the mix down to mono itself.
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ])
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { throw TxError("Can't decode this audio") }
+        reader.add(output)
+        guard reader.startReading() else { throw reader.error ?? TxError("Can't decode this audio") }
+        defer { if reader.status == .reading { reader.cancelReading() } }
+
+        FileManager.default.createFile(atPath: dest.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: dest)
+        defer { try? handle.close() }
+        // Placeholder header; the sizes are filled in once we know how much audio there was.
+        try handle.write(contentsOf: header(dataBytes: 0))
+
+        var bytes = 0
+        while let sample = output.copyNextSampleBuffer() {
+            try Task.checkCancellation()   // Stop pressed
+            guard let block = CMSampleBufferGetDataBuffer(sample) else { continue }
+            let length = CMBlockBufferGetDataLength(block)
+            guard length > 0 else { continue }
+            var data = Data(count: length)
+            let status = data.withUnsafeMutableBytes {
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!)
+            }
+            guard status == kCMBlockBufferNoErr else { throw TxError("Can't decode this audio") }
+            try handle.write(contentsOf: data)
+            bytes += length
+        }
+        guard reader.status == .completed else { throw reader.error ?? TxError("Can't decode this audio") }
+        guard bytes > 0 else { throw TxError("No audio in this file") }
+
+        try handle.seek(toOffset: 0)
+        try handle.write(contentsOf: header(dataBytes: bytes))
+    }
+
+    /// The 44-byte header of a plain PCM WAV file: 16 kHz, mono, 16-bit, little-endian.
+    private static func header(dataBytes: Int) -> Data {
+        let size = UInt32(clamping: dataBytes)
+        var d = Data()
+        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        d.append(contentsOf: Array("RIFF".utf8)); u32(36 &+ size)
+        d.append(contentsOf: Array("WAVE".utf8))
+        d.append(contentsOf: Array("fmt ".utf8)); u32(16)
+        u16(1)                              // PCM
+        u16(1)                              // channels
+        u32(UInt32(sampleRate))
+        u32(UInt32(sampleRate * 2))         // bytes per second
+        u16(2)                              // bytes per frame
+        u16(16)                             // bits per sample
+        d.append(contentsOf: Array("data".utf8)); u32(size)
+        return d
     }
 }
 
