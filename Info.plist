@@ -24,5 +24,27 @@
 	<string>public.app-category.utilities</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<!-- Updates, through Sparkle (docs/decisions.md, "Updates"). The key is the public half. -->
+	<key>SUFeedURL</key>
+	<string>https://github.com/eyeofgrimm/hearsay/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>+6D0cKTgGJGQmKX+KvgH/0F70/vVKQHg83n+vKBUEWc=</string>
+	<!-- Off until the user says yes. Set here so Sparkle never asks: Hearsay's own window does. -->
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+	<!-- No "install automatically" choice in Sparkle's window: installing is always a click. -->
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<!-- Once a day, in seconds. -->
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
+	<!-- Check the signature before opening a download, and refuse an unsigned list of versions. -->
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<!-- The list must name Hearsay, so another app's list signed with the same key is refused. -->
+	<key>SURequireFeedBundleIdentifier</key>
+	<true/>
 </dict>
 </plist>

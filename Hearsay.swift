@@ -12,14 +12,19 @@ import AVFoundation
 @main
 struct HearsayApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    @StateObject private var updates = Updates()
 
     var body: some Scene {
         Window("Hearsay", id: "main") {
-            ContentView()
+            ContentView(updates: updates)
         }
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .appInfo) { AboutMenuButton() }
+            CommandGroup(after: .appInfo) {
+                Divider()
+                UpdateMenuItems(updates: updates)
+            }
         }
 
         Window("About Hearsay", id: "about") {
@@ -379,7 +384,7 @@ final class Transcriber: ObservableObject {
             guard let segment = Transcriber.parseSegment(line) else { return }
             Task { @MainActor in self?.addSegment(id, end: segment.end, text: segment.text) }
         }) { [weak self] line in
-            // stderr: "auto-detected language: ro (p = 0.97)"
+            // stderr: "auto-detected language: fr (p = 0.97)"
             if let range = line.range(of: "auto-detected language:") {
                 let code = line[range.upperBound...].trimmingCharacters(in: .whitespaces)
                     .split(separator: " ").first.map(String.init) ?? ""
@@ -485,6 +490,7 @@ final class Transcriber: ObservableObject {
 // MARK: - Views
 
 struct ContentView: View {
+    @ObservedObject var updates: Updates
     @StateObject private var tx = Transcriber()
     @StateObject private var modelStore = ModelStore()
     @State private var showModels = false
@@ -527,7 +533,11 @@ struct ContentView: View {
             ModelsSheet(store: modelStore, onChooseFile: chooseModel, selected: modelPath)
         }
         .onChange(of: modelStore.changes) { _ in loadModels() }
-        .onAppear(perform: loadModels)
+        .onAppear {
+            loadModels()
+            updates.start()
+        }
+        .onChange(of: tx.isRunning) { running in updates.isBusy = running }
         .sheet(item: $preview) { file in
             TranscriptPreview(url: file.url)
         }
@@ -726,7 +736,10 @@ struct ContentView: View {
 
     private var footer: some View {
         HStack {
-            Text(tx.summary).foregroundStyle(.secondary).font(.callout)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(tx.summary).foregroundStyle(.secondary).font(.callout)
+                UpdateLine(updates: updates)
+            }
             Spacer()
             Button("Open Folder", action: openOutput)
             if tx.isRunning {
@@ -1493,8 +1506,8 @@ struct AboutView: View {
                     .font(.system(size: 14, design: .serif))
                     .foregroundColor(GrimmColor.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
-                // Numbered like the house numbers things: Hearsay is Grimm's first tool.
-                Text("TOOL 01  ·  V\(version)\nBY GRIMM  ·  WHISPER.CPP")
+                // Numbered like the house numbers things: Hearsay is Grimm's TOOL 02.
+                Text("TOOL 02  ·  V\(version)\nBY GRIMM  ·  WHISPER.CPP")
                     .font(.system(size: 11, design: .monospaced))
                     .tracking(1.2)
                     .foregroundColor(GrimmColor.red)
@@ -1526,7 +1539,7 @@ final class ModelStore: NSObject, ObservableObject, URLSessionDownloadDelegate, 
         Model(id: "base", name: "Base",
               note: "Fast and light. Fine for clear speech in English.", bytes: 147_951_465),
         Model(id: "small", name: "Small",
-              note: "The middle ground. Better with accents and Romanian.", bytes: 487_601_967),
+              note: "The middle ground. Better with accents and languages other than English.", bytes: 487_601_967),
         Model(id: "large-v3-turbo", name: "Large v3 Turbo",
               note: "The most accurate. Slower on long recordings.", bytes: 1_624_555_275),
     ]

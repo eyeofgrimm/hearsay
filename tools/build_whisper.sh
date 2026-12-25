@@ -40,8 +40,13 @@ fi
 #   so there are no libraries to bundle or load paths to fix.
 # GGML_NATIVE=OFF: target every Apple-silicon Mac (M1 baseline), not just the one building it.
 # GGML_OPENMP=OFF: otherwise it links Homebrew's libomp, which users won't have.
+# -ffile-prefix-map: whisper.cpp writes its source paths into the binary (for error messages);
+#   this cuts them to deps/whisper.cpp/…, so the app doesn't carry the builder's folder names.
+PREFIX_MAP="-ffile-prefix-map=\"$PWD/\"="
 cmake -S "$SRC" -B "$SRC/build" -Wno-deprecated \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_FLAGS="$PREFIX_MAP" \
+  -DCMAKE_CXX_FLAGS="$PREFIX_MAP" \
   -DCMAKE_OSX_ARCHITECTURES=arm64 \
   -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
   -DBUILD_SHARED_LIBS=OFF \
